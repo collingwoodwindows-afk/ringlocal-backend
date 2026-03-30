@@ -22,8 +22,6 @@ const db = admin.firestore();
 app.post('/voice', async (req, res) => {
   const from = req.body.From;
   const callSid = req.body.CallSid;
-
-  // Save call to Firestore
   await db.collection('calls').doc(callSid).set({
     from,
     to: TWILIO_NUMBER,
@@ -31,7 +29,6 @@ app.post('/voice', async (req, res) => {
     answered: false,
     createdAt: admin.firestore.FieldValue.serverTimestamp()
   });
-
   const twiml = new twilio.twiml.VoiceResponse();
   const dial = twiml.dial({ timeout: 20, callerId: TWILIO_NUMBER });
   dial.number({
@@ -53,14 +50,12 @@ app.post('/missed', async (req, res) => {
   const missed = ['no-answer', 'busy', 'failed', 'canceled'];
   const wasAnswered = !missed.includes(callStatus);
 
-  // Update call record in Firestore
   await db.collection('calls').doc(callSid).set({
     status: callStatus,
     answered: wasAnswered,
     updatedAt: admin.firestore.FieldValue.serverTimestamp()
   }, { merge: true });
 
-  // Fire auto-text if missed
   if (!wasAnswered) {
     const client = twilio(accountSid, authToken);
     try {
@@ -70,7 +65,6 @@ app.post('/missed', async (req, res) => {
         to: callerNumber
       });
       console.log('Auto-text sent:', msg.sid);
-      // Save auto-text to Firestore
       await db.collection('messages').add({
         from: TWILIO_NUMBER,
         to: callerNumber,
@@ -83,7 +77,6 @@ app.post('/missed', async (req, res) => {
       console.error('Auto-text failed:', err.message);
     }
   }
-
   res.sendStatus(200);
 });
 
@@ -92,7 +85,6 @@ app.post('/sms', async (req, res) => {
   const from = req.body.From;
   const body = req.body.Body;
   console.log('SMS from', from, ':', body);
-
   await db.collection('messages').add({
     from,
     to: TWILIO_NUMBER,
@@ -101,8 +93,33 @@ app.post('/sms', async (req, res) => {
     type: 'sms',
     createdAt: admin.firestore.FieldValue.serverTimestamp()
   });
-
   res.sendStatus(200);
+});
+
+// SEND SMS FROM DASHBOARD
+app.post('/send-sms', async (req, res) => {
+  const { to, body } = req.body;
+  if (!to || !body) return res.status(400).json({ error: 'Missing to or body' });
+  try {
+    const client = twilio(accountSid, authToken);
+    const msg = await client.messages.create({
+      body,
+      from: TWILIO_NUMBER,
+      to
+    });
+    await db.collection('messages').add({
+      from: TWILIO_NUMBER,
+      to,
+      body,
+      direction: 'outbound',
+      type: 'manual',
+      createdAt: admin.firestore.FieldValue.serverTimestamp()
+    });
+    res.json({ success: true, sid: msg.sid });
+  } catch(err) {
+    console.error('Send SMS error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // HEALTH CHECK
