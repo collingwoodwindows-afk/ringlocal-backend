@@ -1,7 +1,10 @@
 const express = require('express');
 const twilio = require('twilio');
 const admin = require('firebase-admin');
+const cors = require('cors');
 const app = express();
+
+app.use(cors());
 app.use(express.urlencoded({ extended: false }));
 app.use(express.json());
 
@@ -49,7 +52,7 @@ app.post('/missed', async (req, res) => {
   const missed = ['no-answer', 'busy', 'failed', 'canceled'];
   const wasAnswered = !missed.includes(callStatus);
   await db.collection('calls').doc(callSid).set({
-    status: callStatus, answered: wasAnswered, autoTextSent: !wasAnswered,
+    status: callStatus, answered: wasAnswered,
     updatedAt: admin.firestore.FieldValue.serverTimestamp()
   }, { merge: true });
   if (!wasAnswered) {
@@ -80,7 +83,6 @@ app.post('/sms', async (req, res) => {
     createdAt: admin.firestore.FieldValue.serverTimestamp()
   });
   await upsertConversation(from, body, 'inbound', { source: 'Inbound SMS' });
-  // Empty TwiML — stops Twilio sending "OK" back
   res.type('text/xml');
   res.send('<Response></Response>');
 });
